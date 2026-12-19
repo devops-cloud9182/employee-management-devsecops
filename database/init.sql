@@ -1,0 +1,3 @@
+-- PostgreSQL database is initialized using the official image environment variables.
+-- The FastAPI application creates the employees table for this local learning version.
+-- We will introduce Alembic migrations before the production deployment stage.
