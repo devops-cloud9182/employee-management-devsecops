@@ -86,100 +86,104 @@ stages:
                 docker push $(ACR_NAME).azurecr.io/employee-frontend:$(IMAGE_TAG)
             displayName: Push Images to ACR
   
-  - stage: DeployToDev
-    displayName: Deploy Application to AKS Dev
-    dependsOn: BuildAndScan
-    condition: succeeded()
+  
+- stage: DeployToDev
+  displayName: Deploy Application to AKS Dev
+  dependsOn: BuildAndScan
+  condition: succeeded()
 
-    jobs:
-      - job: DeployEmployeeApplication
-        displayName: Deploy Backend and Frontend
+  jobs:
+    - job: DeployEmployeeApplication
+      displayName: Deploy Backend and Frontend
 
-        steps:
-          - checkout: self
+      steps:
+        - checkout: self
 
-          - task: AzureCLI@3
-            displayName: Deploy Application to AKS
-            inputs:
-              connectionType: azureRM
-              azureSubscription: sc-azure-employee-devsecops
-              scriptType: bash
-              scriptLocation: inlineScript
-              inlineScript: |
-                set -euo pipefail
-                set +x
+        - task: AzureCLI@2
+          displayName: Deploy Application to AKS
+          inputs:
+            azureSubscription: sc-azure-employee-devsecops
+            scriptType: bash
+            scriptLocation: inlineScript
+            inlineScript: |
+              set -euo pipefail
+              set +x
 
-                ACR_NAME="empdevsecops9182"
-                IMAGE_TAG="$(Build.BuildId)"
-                NAMESPACE="employee-dev"
-                KEYVAULT_NAME="kv-empdevsecops9182"
+              ACR_NAME="empdevsecops9182"
+              IMAGE_TAG="$(Build.BuildId)"
+              NAMESPACE="employee-dev"
+              KEYVAULT_NAME="kv-empdevsecops9182"
 
-                echo "=================================="
-                echo "Starting AKS Dev Deployment"
-                echo "Image Tag: ${IMAGE_TAG}"
-                echo "=================================="
+              echo "Starting AKS Dev Deployment"
+              echo "Image Tag: ${IMAGE_TAG}"
 
-                echo "Step 1: Getting AKS credentials"
+              echo "Step 1: Authenticate to AKS"
 
-                az aks get-credentials \
-                  --resource-group rg-employee-devsecops \
-                  --name aks-employee-devsecops \
-                  --overwrite-existing
+              az aks get-credentials \
+                --resource-group rg-employee-devsecops \
+                --name aks-employee-devsecops \
+                --overwrite-existing
 
-                echo "Step 2: Retrieving secrets from Key Vault"
+              echo "Step 2: Retrieve Key Vault secrets"
 
-                DATABASE_URL=$(az keyvault secret show \
-                  --vault-name "$KEYVAULT_NAME" \
-                  --name database-url \
-                  --query value -o tsv)
+              DATABASE_URL=$(az keyvault secret show \
+                --vault-name "$KEYVAULT_NAME" \
+                --name database-url \
+                --query value -o tsv)
 
-                POSTGRES_PASSWORD=$(az keyvault secret show \
-                  --vault-name "$KEYVAULT_NAME" \
-                  --name postgres-password \
-                  --query value -o tsv)
+              POSTGRES_PASSWORD=$(az keyvault secret show \
+                --vault-name "$KEYVAULT_NAME" \
+                --name postgres-password \
+                --query value -o tsv)
 
-                if [[ -z "$DATABASE_URL" || -z "$POSTGRES_PASSWORD" ]]; then
-                  echo "ERROR: Required Key Vault secret is empty"
-                  exit 1
-                fi
+              if [[ -z "$DATABASE_URL" || -z "$POSTGRES_PASSWORD" ]]; then
+                echo "ERROR: Required Key Vault secret is empty"
+                exit 1
+              fi
 
-                echo "Step 3: Updating Kubernetes Secret"
+              echo "Step 3: Update Kubernetes Secret"
 
-                kubectl create secret generic employee-db-secret \
-                  --namespace "$NAMESPACE" \
-                  --from-literal="DATABASE_URL=${DATABASE_URL}" \
-                  --from-literal="POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" \
-                  --dry-run=client -o yaml | kubectl apply -f -
+              kubectl create secret generic employee-db-secret \
+                --namespace "$NAMESPACE" \
+                --from-literal="DATABASE_URL=${DATABASE_URL}" \
+                --from-literal="POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" \
+                --dry-run=client -o yaml | kubectl apply -f -
 
-                unset DATABASE_URL POSTGRES_PASSWORD
+              unset DATABASE_URL POSTGRES_PASSWORD
 
-                echo "Step 4: Updating Backend Image"
+              echo "Step 4: Verify deployment strategy"
 
-                kubectl set image deployment/employee-backend \
-                  employee-backend="${ACR_NAME}.azurecr.io/employee-backend:${IMAGE_TAG}" \
-                  -n "$NAMESPACE"
+              kubectl get deployment employee-backend employee-frontend \
+                -n "$NAMESPACE" \
+                -o custom-columns="NAME:.metadata.name,MAX_SURGE:.spec.strategy.rollingUpdate.maxSurge,MAX_UNAVAILABLE:.spec.strategy.rollingUpdate.maxUnavailable"
 
-                echo "Step 5: Updating Frontend Image"
+              echo "Step 5: Deploy Backend"
 
-                kubectl set image deployment/employee-frontend \
-                  employee-frontend="${ACR_NAME}.azurecr.io/employee-frontend:${IMAGE_TAG}" \
-                  -n "$NAMESPACE"
+              kubectl set image deployment/employee-backend \
+                employee-backend="${ACR_NAME}.azurecr.io/employee-backend:${IMAGE_TAG}" \
+                -n "$NAMESPACE"
 
-                echo "Step 6: Waiting for Backend Rollout"
+              kubectl rollout status deployment/employee-backend \
+                -n "$NAMESPACE" \
+                --timeout=300s
 
-                kubectl rollout status deployment/employee-backend \
-                  -n "$NAMESPACE" \
-                  --timeout=180s
+              echo "Backend deployment successful"
 
-                echo "Step 7: Waiting for Frontend Rollout"
+              echo "Step 6: Deploy Frontend"
 
-                kubectl rollout status deployment/employee-frontend \
-                  -n "$NAMESPACE" \
-                  --timeout=180s
+              kubectl set image deployment/employee-frontend \
+                employee-frontend="${ACR_NAME}.azurecr.io/employee-frontend:${IMAGE_TAG}" \
+                -n "$NAMESPACE"
 
-                echo "Step 8: Deployment Summary"
+              kubectl rollout status deployment/employee-frontend \
+                -n "$NAMESPACE" \
+                --timeout=300s
 
-                kubectl get deployments -n "$NAMESPACE"
-                kubectl get pods -n "$NAMESPACE"
+              echo "Frontend deployment successful"
 
-                echo "AKS Dev Deployment Completed Successfully"
+              echo "Step 7: Verify final deployment"
+
+              kubectl get deployments -n "$NAMESPACE"
+              kubectl get pods -n "$NAMESPACE"
+
+              echo "AKS Dev Deployment Completed Successfully"
