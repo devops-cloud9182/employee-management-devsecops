@@ -34,6 +34,14 @@ stages:
                 ./frontend
             displayName: Build Frontend Image
 
+          
+          - script: |
+             docker run --rm \
+               empdevsecops9182.azurecr.io/employee-backend:$(IMAGE_TAG) \
+               sh -c "cat /etc/os-release && dpkg-query -W -f='\${Package} \${Version}\n' util-linux mount ncurses-base perl-base"
+            displayName: Verify Backend OS Package Versions
+
+
           - script: |
               sudo apt-get update
               sudo apt-get install -y wget gnupg
