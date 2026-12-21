@@ -84,3 +84,23 @@ stages:
                 az acr login --name $(ACR_NAME)
                 docker push $(ACR_NAME).azurecr.io/employee-backend:$(IMAGE_TAG)
                 docker push $(ACR_NAME).azurecr.io/employee-frontend:$(IMAGE_TAG)
+          - task: AzureCLI@3
+            inputs:
+              connectionType: 'azureRM'
+              azureSubscription: 'sc-azure-employee-devsecops'
+              scriptType: 'bash'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                echo "Getting AKS credentials..."
+                
+                      az aks get-credentials \
+                        --resource-group rg-employee-devsecops \
+                        --name aks-employee-devsecops \
+                        --overwrite-existing
+                
+                echo "Checking Kubernetes permissions..."
+                
+                kubectl auth can-i get deployments -n employee-dev
+                kubectl auth can-i create deployments -n employee-dev
+                kubectl auth can-i patch deployments -n employee-dev
+                kubectl auth can-i get secrets -n employee-dev
