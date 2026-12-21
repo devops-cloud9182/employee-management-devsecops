@@ -12,12 +12,12 @@ variables:
   IMAGE_TAG: $(Build.BuildId)
 
 stages:
-  - stage: Build
-    displayName: Build Docker Images
+  - stage: BuildAndScan
+    displayName: Build and Scan Docker Images
 
     jobs:
-      - job: BuildImages
-        displayName: Build Frontend and Backend
+      - job: BuildScanImages
+        displayName: Build and Scan Frontend and Backend
 
         steps:
           - checkout: self
@@ -35,5 +35,26 @@ stages:
             displayName: Build Frontend Image
 
           - script: |
-              docker images
-            displayName: List Built Images
+              sudo apt-get update
+              sudo apt-get install -y wget
+              wget -qO trivy.deb \
+                https://github.com/aquasecurity/trivy/releases/latest/download/trivy_0.69.3_Linux-64bit.deb
+              sudo dpkg -i trivy.deb
+              trivy --version
+            displayName: Install Trivy
+
+          - script: |
+              trivy image \
+                --severity HIGH,CRITICAL \
+                --exit-code 1 \
+                --format table \
+                $(ACR_NAME).azurecr.io/employee-backend:$(IMAGE_TAG)
+            displayName: Scan Backend Image
+
+          - script: |
+              trivy image \
+                --severity HIGH,CRITICAL \
+                --exit-code 1 \
+                --format table \
+                $(ACR_NAME).azurecr.io/employee-frontend:$(IMAGE_TAG)
+            displayName: Scan Frontend Image
