@@ -1,5 +1,5 @@
 
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 
 # Apply available security updates to Debian packages
 RUN apt-get update \
