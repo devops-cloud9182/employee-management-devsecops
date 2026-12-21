@@ -86,13 +86,12 @@ stages:
                 docker push $(ACR_NAME).azurecr.io/employee-frontend:$(IMAGE_TAG)
             displayName: Push Images to ACR
   
-  
-- stage: DeployToDev
-  displayName: Deploy Application to AKS Dev
-  dependsOn: BuildAndScan
-  condition: succeeded()
+  - stage: DeployToDev
+    displayName: Deploy Application to AKS Dev
+    dependsOn: BuildAndScan
+    condition: succeeded()
 
-  jobs:
+    jobs:
     - job: DeployEmployeeApplication
       displayName: Deploy Backend and Frontend
 
@@ -187,3 +186,7 @@ stages:
               kubectl get pods -n "$NAMESPACE"
 
               echo "AKS Dev Deployment Completed Successfully"
+
+
+  
+ 
