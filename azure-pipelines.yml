@@ -186,6 +186,125 @@ stages:
               kubectl get pods -n "$NAMESPACE"
 
               echo "AKS Dev Deployment Completed Successfully"
+  
+  - stage: DeployToProd
+    displayName: Deploy Application to AKS Production
+    dependsOn: DeployToDev
+    condition: succeeded()
+
+    jobs:
+    - deployment: DeployEmployeeProduction
+      displayName: Deploy Employee Application to Production
+      environment: employee-prod
+
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+              - checkout: self
+
+              - task: AzureCLI@2
+                displayName: Deploy Production Application to AKS
+                inputs:
+                  azureSubscription: sc-azure-employee-devsecops
+                  scriptType: bash
+                  scriptLocation: inlineScript
+                  inlineScript: |
+                    set -euo pipefail
+                    set +x
+
+                    ACR_NAME="empdevsecops9182"
+                    IMAGE_TAG="$(Build.BuildId)"
+                    NAMESPACE="employee-prod"
+                    KEYVAULT_NAME="kv-empdevsecops9182"
+
+                    echo "Starting Production Deployment"
+                    echo "Image Tag: ${IMAGE_TAG}"
+
+                    echo "Step 1: Authenticate to AKS"
+
+                    az aks get-credentials \
+                      --resource-group rg-employee-devsecops \
+                      --name aks-employee-devsecops \
+                      --overwrite-existing
+
+                    echo "Step 2: Retrieve production secrets"
+
+                    DATABASE_URL=$(az keyvault secret show \
+                      --vault-name "$KEYVAULT_NAME" \
+                      --name database-url-prod \
+                      --query value -o tsv)
+
+                    POSTGRES_PASSWORD=$(az keyvault secret show \
+                      --vault-name "$KEYVAULT_NAME" \
+                      --name postgres-password-prod \
+                      --query value -o tsv)
+
+                    if [[ -z "$DATABASE_URL" || -z "$POSTGRES_PASSWORD" ]]; then
+                      echo "ERROR: Production secrets are empty"
+                      exit 1
+                    fi
+
+                    echo "Step 3: Create production Kubernetes Secret"
+
+                    kubectl create secret generic employee-db-secret \
+                      --namespace "$NAMESPACE" \
+                      --from-literal="DATABASE_URL=${DATABASE_URL}" \
+                      --from-literal="POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" \
+                      --dry-run=client -o yaml | kubectl apply -f -
+
+                    unset DATABASE_URL POSTGRES_PASSWORD
+
+                    echo "Step 4: Provision production PostgreSQL"
+
+                    kubectl apply -f k8s/postgres/postgres-pvc-prod.yaml
+                    kubectl apply -f k8s/postgres/postgres-service-prod.yaml
+                    kubectl apply -f k8s/postgres/postgres-deployment-prod.yaml
+
+                    kubectl rollout status deployment/postgres \
+                      -n "$NAMESPACE" \
+                      --timeout=300s
+
+                    echo "Production PostgreSQL is ready"
+
+                    echo "Step 5: Deploy backend and frontend services"
+
+                    kubectl apply -f k8s/backend/backend-service-prod.yaml
+                    kubectl apply -f k8s/frontend/frontend-service-prod.yaml
+
+                    echo "Step 6: Deploy backend and frontend"
+
+                    kubectl apply -f k8s/backend/backend-deployment-prod.yaml
+                    kubectl apply -f k8s/frontend/frontend-deployment-prod.yaml
+
+                    echo "Step 7: Update production image tags"
+
+                    kubectl set image deployment/employee-backend \
+                      employee-backend="${ACR_NAME}.azurecr.io/employee-backend:${IMAGE_TAG}" \
+                      -n "$NAMESPACE"
+
+                    kubectl set image deployment/employee-frontend \
+                      employee-frontend="${ACR_NAME}.azurecr.io/employee-frontend:${IMAGE_TAG}" \
+                      -n "$NAMESPACE"
+
+                    echo "Step 8: Verify application rollouts"
+
+                    kubectl rollout status deployment/employee-backend \
+                      -n "$NAMESPACE" \
+                      --timeout=300s
+
+                    kubectl rollout status deployment/employee-frontend \
+                      -n "$NAMESPACE" \
+                      --timeout=300s
+
+                    echo "Step 9: Final production verification"
+
+                    kubectl get deployments -n "$NAMESPACE"
+                    kubectl get pods -n "$NAMESPACE"
+                    kubectl get services -n "$NAMESPACE"
+                    kubectl get pvc -n "$NAMESPACE"
+
+                    echo "Production deployment completed successfully"
 
 
   
