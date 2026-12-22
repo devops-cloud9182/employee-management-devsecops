@@ -9,15 +9,7 @@ terraform {
     }
   }
 
-  # The first pipeline run uses -backend=false.
-  # After creating the storage account, it migrates
-  # the local bootstrap state into this backend.
-  backend "azurerm" {
-  resource_group_name  = "rg-employee-tfstate"
-  storage_account_name = "stempdevsecopsstate"
-  container_name       = "tfstate"
-  key                  = "bootstrap.tfstate"
-}
+  
 }
 
 provider "azurerm" {
