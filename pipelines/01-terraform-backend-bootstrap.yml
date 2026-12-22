@@ -1,5 +1,9 @@
 
-trigger: none
+trigger:
+  branches:
+    include:
+      - main
+
 pr: none
 
 pool:
@@ -18,35 +22,29 @@ steps:
     terraformVersion: '$(terraformVersion)'
 
 - task: AzureCLI@2
-  displayName: 'Terraform Init - Local State'
+  displayName: 'Terraform Init, Validate, Plan and Apply'
   inputs:
-    azureSubscription: 'sc-employee-devsecops-automation'
+    azureSubscription: '$(azureServiceConnection)'
     scriptType: bash
     scriptLocation: inlineScript
     workingDirectory: '$(Build.SourcesDirectory)/terraform/bootstrap'
+    addSpnToEnvironment: true
     inlineScript: |
-      terraform init -backend=false
+      set -euo pipefail
 
-- task: TerraformTask@5
-  displayName: 'Terraform Validate'
-  inputs:
-    provider: 'azurerm'
-    command: 'validate'
-    workingDirectory: '$(Build.SourcesDirectory)/terraform/bootstrap'
+      echo "Terraform version"
+      terraform version
 
-- task: TerraformTask@5
-  displayName: 'Terraform Plan'
-  inputs:
-    provider: 'azurerm'
-    command: 'plan'
-    environmentServiceNameAzureRM: '$(azureServiceConnection)'
-    workingDirectory: '$(Build.SourcesDirectory)/terraform/bootstrap'
+      echo "Initializing Terraform with local state"
+      terraform init
 
-- task: TerraformTask@5
-  displayName: 'Terraform Apply'
-  inputs:
-    provider: 'azurerm'
-    command: 'apply'
-    commandOptions: '-auto-approve'
-    environmentServiceNameAzureRM: '$(azureServiceConnection)'
-    workingDirectory: '$(Build.SourcesDirectory)/terraform/bootstrap'
+      echo "Validating Terraform configuration"
+      terraform validate
+
+      echo "Planning backend resources"
+      terraform plan -out=bootstrap.tfplan
+
+      echo "Applying backend resources"
+      terraform apply -auto-approve bootstrap.tfplan
+
+      echo "Terraform backend resources created successfully."
