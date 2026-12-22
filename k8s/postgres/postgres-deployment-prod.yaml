@@ -65,8 +65,7 @@ spec:
 
           volumeMounts:
             - name: postgres-storage
-              mountPath: /var/lib/postgresql/data
-              subPath: data
+              mountPath: /var/lib/postgresql
 
       volumes:
         - name: postgres-storage
