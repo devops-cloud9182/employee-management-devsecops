@@ -17,15 +17,16 @@ steps:
   inputs:
     terraformVersion: '$(terraformVersion)'
 
-- task: TerraformTask@5
+- task: AzureCLI@2
   displayName: 'Terraform Init - Local State'
   inputs:
-    provider: 'azurerm'
-    command: 'custom'
-    customCommand: 'init -backend=false'
-    environmentServiceNameAzureRM: 'sc-employee-devsecops-automation'
+    azureSubscription: 'sc-employee-devsecops-automation'
+    scriptType: bash
+    scriptLocation: inlineScript
     workingDirectory: '$(Build.SourcesDirectory)/terraform/bootstrap'
-    
+    inlineScript: |
+      terraform init -backend=false'
+
 - task: TerraformTask@5
   displayName: 'Terraform Validate'
   inputs:
