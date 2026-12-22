@@ -18,11 +18,11 @@ steps:
     terraformVersion: '$(terraformVersion)'
 
 - task: TerraformTask@5
-  displayName: 'Terraform Init'
+  displayName: 'Terraform Init - Local State'
   inputs:
     provider: 'azurerm'
-    command: 'init'
-    commandOptions: '-backend=false'
+    command: 'custom'
+    customCommand: 'init -backend=false'
     workingDirectory: '$(Build.SourcesDirectory)/terraform/bootstrap'
 
 - task: TerraformTask@5
