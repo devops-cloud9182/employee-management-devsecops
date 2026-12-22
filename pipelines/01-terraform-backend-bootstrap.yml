@@ -23,8 +23,9 @@ steps:
     provider: 'azurerm'
     command: 'custom'
     customCommand: 'init -backend=false'
+    environmentServiceNameAzureRM: 'sc-employee-devsecops-automation'
     workingDirectory: '$(Build.SourcesDirectory)/terraform/bootstrap'
-
+    
 - task: TerraformTask@5
   displayName: 'Terraform Validate'
   inputs:
