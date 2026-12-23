@@ -1,8 +1,6 @@
 
-trigger:
-  branches:
-    include:
-      - main
+trigger: none
+pr: none
 
 pool:
   vmImage: ubuntu-latest
@@ -10,6 +8,10 @@ pool:
 variables:
   azureServiceConnection: 'sc-employee-devsecops-automation'
   terraformVersion: '1.11.4'
+  resourceGroupName: 'rg-employee-tfstate'
+  storageAccountName: 'stempdevsecopsstate'
+  containerName: 'tfstate'
+  stateKey: 'bootstrap.tfstate'
 
 steps:
 - checkout: self
@@ -20,67 +22,121 @@ steps:
     terraformVersion: '$(terraformVersion)'
 
 - task: AzureCLI@2
-  displayName: 'Initialize Remote State and Import Existing Resources'
+  displayName: 'Terraform Backend Bootstrap and State Management'
   inputs:
     azureSubscription: '$(azureServiceConnection)'
     scriptType: bash
     scriptLocation: inlineScript
     workingDirectory: '$(Build.SourcesDirectory)/terraform/bootstrap'
+    addSpnToEnvironment: true
     inlineScript: |
       set -euo pipefail
 
-      RG="rg-employee-tfstate"
-      STORAGE="stempdevsecopsstate"
-      CONTAINER="tfstate"
-      SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+      RG="$(resourceGroupName)"
+      STORAGE="$(storageAccountName)"
+      CONTAINER="$(containerName)"
+      STATE="$(stateKey)"
 
+      SUBSCRIPTION_ID=$(az account show --query id -o tsv)
       export ARM_SUBSCRIPTION_ID="$SUBSCRIPTION_ID"
 
-      echo "Retrieving storage account key..."
+      echo "======================================"
+      echo "Terraform Backend Bootstrap"
+      echo "======================================"
+
+      echo "Terraform version:"
+      terraform version
+
+      echo "Retrieving Azure Storage account key..."
+
       STORAGE_KEY=$(az storage account keys list \
         --resource-group "$RG" \
         --account-name "$STORAGE" \
-        --query '[0].value' -o tsv)
+        --query '[0].value' \
+        --output tsv)
+
+      if [ -z "$STORAGE_KEY" ]; then
+        echo "ERROR: Could not retrieve storage account key."
+        exit 1
+      fi
 
       export ARM_ACCESS_KEY="$STORAGE_KEY"
 
-      echo "Initializing Terraform with Azure Blob backend..."
+      echo "Initializing remote Terraform backend..."
+
       terraform init -reconfigure \
         -backend-config="resource_group_name=$RG" \
         -backend-config="storage_account_name=$STORAGE" \
         -backend-config="container_name=$CONTAINER" \
-        -backend-config="key=bootstrap.tfstate"
+        -backend-config="key=$STATE"
 
-      echo "Importing existing resource group..."
-      terraform import \
-        azurerm_resource_group.tfstate \
-        "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG"
+      echo "======================================"
+      echo "Checking Terraform State"
+      echo "======================================"
 
-      echo "Importing existing storage account..."
-      terraform import \
-        azurerm_storage_account.tfstate \
-        "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.Storage/storageAccounts/$STORAGE"
+      terraform state list
 
-      echo "Importing existing storage container..."
-      terraform import \
-        azurerm_storage_container.tfstate \
-        "https://${STORAGE}.blob.core.windows.net/${CONTAINER}"
+      echo "Checking resource group state..."
 
-      echo "Validating Terraform configuration..."
+      if ! terraform state list | grep -Fxq 'azurerm_resource_group.tfstate'; then
+        terraform import \
+          azurerm_resource_group.tfstate \
+          "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG"
+      fi
+
+      echo "Checking storage account state..."
+
+      if ! terraform state list | grep -Fxq 'azurerm_storage_account.tfstate'; then
+        terraform import \
+          azurerm_storage_account.tfstate \
+          "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG/providers/Microsoft.Storage/storageAccounts/$STORAGE"
+      fi
+
+      echo "Checking storage container state..."
+
+      if ! terraform state list | grep -Fxq 'azurerm_storage_container.tfstate'; then
+        terraform import \
+          azurerm_storage_container.tfstate \
+          "https://${STORAGE}.blob.core.windows.net/${CONTAINER}"
+      fi
+
+      echo "======================================"
+      echo "Terraform Validation"
+      echo "======================================"
+
       terraform validate
 
-      echo "Generating Terraform plan..."
+      echo "======================================"
+      echo "Terraform Plan"
+      echo "======================================"
+
       terraform plan -out=bootstrap.tfplan
 
-      echo "Applying Terraform configuration..."
+      echo "======================================"
+      echo "Terraform Apply"
+      echo "======================================"
+
       terraform apply -auto-approve bootstrap.tfplan
 
-      echo "Verifying remote state..."
-      az storage blob exists \
+      echo "======================================"
+      echo "Verifying Remote State"
+      echo "======================================"
+
+      STATE_EXISTS=$(az storage blob exists \
         --account-name "$STORAGE" \
         --container-name "$CONTAINER" \
-        --name bootstrap.tfstate \
+        --name "$STATE" \
         --account-key "$STORAGE_KEY" \
-        --query exists -o tsv
+        --query exists \
+        --output tsv)
 
-      echo "Bootstrap state successfully stored in Azure Blob."
+      if [ "$STATE_EXISTS" != "true" ]; then
+        echo "ERROR: Remote Terraform state was not found."
+        exit 1
+      fi
+
+      echo "SUCCESS: Terraform remote state is available."
+
+      echo "======================================"
+      echo "Bootstrap Completed"
+      echo "======================================"
