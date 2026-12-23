@@ -4,8 +4,6 @@ trigger:
     include:
       - main
 
-pr: none
-
 pool:
   vmImage: ubuntu-latest
 
